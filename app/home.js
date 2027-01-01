@@ -25,9 +25,9 @@ function draw() {
       <div class="pf-v6-c-form__group pf-m-action"><div class="pf-v6-c-form__actions">${btn('保存', '', 'primary')}${first ? '' : btn('取消', 'cancel', 'link')}</div></div></form>`);
     $('[autofocus]').focus(); return;
   }
-  page('选择系统', S.sites.some(s => s.key) ? '快速登录用这台电脑的指纹、人脸或 PIN，不用填密码。' : '登录过的，没过期就不用再登录。', `${top}${S.sites.map(s => row(`<div class="pf-v6-c-card pf-m-bordered"><div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">${esc(s.name)}</h2><div class="host">${esc(s.origin.replace(/^https:\/\//, ''))}，${DOOR[s.door]}</div></div>
+  page('选择系统', S.sites.some(s => s.key) ? '快速登录用通行密钥，不用填密码。' : '登录过的，没过期就不用再登录。', `${top}${S.sites.map(s => row(`<div class="pf-v6-c-card pf-m-bordered"><div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">${esc(s.name)}</h2><div class="host">${esc(s.origin.replace(/^https:\/\//, ''))}，${DOOR[s.door]}</div></div>
     ${asking === s.id ? `<div class="pf-v6-c-card__body">从这台电脑上删掉？登录状态也会清掉，系统里的数据不受影响。</div><div class="pf-v6-c-card__footer"><div class="pf-v6-c-action-list">${btn('删除', 'remove', 'danger', s.id)}${btn('取消', 'cancel', 'link')}</div></div>`
-    : `<div class="pf-v6-c-card__body"><div class="pf-v6-c-check"><input class="pf-v6-c-check__input" type="checkbox" id="a-${esc(s.id)}"${S.auto?.id === s.id ? ' checked' : ''}><label class="pf-v6-c-check__label" for="a-${esc(s.id)}">以后打开软件直接进这里</label></div>${S.hello && !s.key ? '<p class="host">想用快速登录：打开后先用密码登录，到“我的账号”里加一把通行密钥，位置选“这台设备”。用手机扫码登录在这里常常不成功。</p>' : ''}</div>
+    : `<div class="pf-v6-c-card__body"><div class="pf-v6-c-check"><input class="pf-v6-c-check__input" type="checkbox" id="a-${esc(s.id)}"${S.auto?.id === s.id ? ' checked' : ''}><label class="pf-v6-c-check__label" for="a-${esc(s.id)}">以后打开软件直接进这里</label></div>${S.hello && !s.key ? '<p class="host">想用快速登录：先在 Windows 的“设置 → 帐户 → 登录选项”里设好 PIN 或指纹，再打开这里，用密码登录，到“我的账号”里加一把通行密钥，位置选“这台设备”。</p>' : ''}</div>
     <div class="pf-v6-c-card__footer"><div class="pf-v6-c-action-list">${s.key ? btn('快速登录', 'fast', 'primary', s.id) + btn('打开', 'open', 'secondary', s.id) : btn('打开', 'open', 'primary', s.id)}${btn('修改', 'edit', 'link', s.id)}${btn('删除', 'ask', 'link danger', s.id)}</div></div>`}</div>`)).join('')}${row(btn('添加系统', 'add', 'link inline'))}`, '');
 }
 async function load() { S = await app.state(); draw(); }
