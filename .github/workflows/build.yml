@@ -1,28 +1,31 @@
 name: 打包
 
-# 推到 main：测试并打包，包在这次运行的 Artifacts 里。推版本标签（v1.0.0）：再发到 Releases
+# 推到 main：测试并打包，包在这次运行的 Artifacts 里。package.json 的版本还没发过的，再打标签、发到 Releases
 # macOS 的机器常常要等很久，所以 Windows 和 Linux 先发，macOS 好了再补上
 on:
   push:
     branches: [main]
-    tags: ['v[0-9]*']
     paths-ignore: ['**.md']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+  cancel-in-progress: false
 
 jobs:
   test:
     runs-on: ubuntu-24.04
+    outputs: { tag: '${{ steps.v.outputs.tag }}', new: '${{ steps.v.outputs.new }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - name: 标签要和 package.json 的版本一样
-        if: startsWith(github.ref, 'refs/tags/')
-        run: '[ "v$(node -p "require(''./package.json'').version")" = "$GITHUB_REF_NAME" ]'
+      - name: 这个版本发过没有
+        id: v
+        run: |
+          tag="v$(node -p "require('./package.json').version")"; new=no
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then new=yes; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "new=$new" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: DavidQyn/baodejidian-stock, ref: release, path: stock, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -83,22 +86,22 @@ jobs:
     steps: *build
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: build
+    if: needs.test.outputs.new == 'yes'
+    needs: [test, build]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: out, merge-multiple: true }
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes out/*
-        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes out/*
+        env: { GH_TOKEN: '${{ github.token }}', TAG: '${{ needs.test.outputs.tag }}' }
 
   release-macos:
-    needs: [release, macos]
+    needs: [test, release, macos]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: macos, path: out }
-      - run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber out/*
-        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/*
+        env: { GH_TOKEN: '${{ github.token }}', TAG: '${{ needs.test.outputs.tag }}' }

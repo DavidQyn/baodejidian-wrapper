@@ -49,7 +49,7 @@ npm run css                               # 改过 app/ 里的页面后，重新
 npx electron-builder --win                # 打包，在 dist/
 ```
 
-发新版：改 `package.json` 的版本，推上去，再推同名标签（如 `v1.0.1`），GitHub 会自动打包并发到 Releases。
+发新版：改 `package.json` 的版本，推到 `main`。测试和打包都过了，会自动打标签（如 `v1.0.1`）并发到 Releases。版本没改的，只测试和打包，不发布。
 
 打包方式参考 [maskrom-studio](https://github.com/gahingwoo/maskrom-studio)（Electron 和 electron-builder），外壳的做法参考 [Cockpit Client](https://github.com/cockpit-project/cockpit/tree/main/src/client)（一个窗口装着网页，可以选连哪一台）。
 
