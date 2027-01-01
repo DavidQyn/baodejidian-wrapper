@@ -14,10 +14,20 @@ function page(title, desc, body, foot = '') {
   $('#app').innerHTML = `<div class="pf-v6-c-login"><div class="pf-v6-c-login__container"><header class="pf-v6-c-login__header"><div class="brand"><img src="icon.png" alt="">宝德机电</div></header>
     <main class="pf-v6-c-login__main"><div class="pf-v6-c-login__main-header"><h1 class="pf-v6-c-title pf-m-3xl">${title}</h1><p class="pf-v6-c-login__main-header-desc">${desc}</p></div><div class="pf-v6-c-login__main-body"><div class="pf-v6-l-stack pf-m-gutter">${body}</div></div></main>
     <footer class="pf-v6-c-login__footer"><p>${foot}桌面版 ${esc(S.version)}</p></footer></div></div>`;
+  putUpdate();
 }
+// 有新版：提示、进度条、没装成的原因
+function updateBox() {
+  const u = S.update; if (!u) return ''; const P = 'pf-v6-c-progress', on = u.step !== undefined, n = u.step === 'install' ? 100 : u.step;
+  if (on) return `<div class="${P}"><div class="${P}__description" id="u-text">${n === 100 ? '正在安装，软件会关掉再打开' : `正在下载 ${esc(u.version)}`}</div><div class="${P}__status"><span class="${P}__measure">${n}%</span></div><div class="${P}__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${n}" aria-labelledby="u-text"><div class="${P}__indicator" data-width="${n}"></div></div></div>`;
+  const page = btn('去下载页', 'download', 'link inline'); if (u.wrong) return alertBox('danger', `没有更新成：${u.wrong}`, btn('再试一次', 'update', 'link inline') + page);
+  return alertBox('info', u.file ? `有新版 ${u.version}，更新时软件会关掉再打开` : `有新版 ${u.version}`, u.file ? btn('更新', 'update', 'link inline') : page);
+}
+// 页面不许写行内样式，宽度在这里设
+function putUpdate() { const u = $('#update'); if (!u) return; u.innerHTML = updateBox(); const b = $('[data-width]', u); if (b) b.style.width = b.dataset.width + '%'; }
 const row = x => `<div class="pf-v6-l-stack__item">${x}</div>`;
 function draw() {
-  const top = (S.update ? row(alertBox('info', `有新版 ${S.update}`, btn('去下载', 'download', 'link inline'))) : '') + (error || S.notice ? row(alertBox('danger', error || S.notice.text)) : '');
+  const top = `<div id="update" class="pf-v6-l-stack__item"></div>` + (error || S.notice ? row(alertBox('danger', error || S.notice.text)) : '');
   if (edit || !S.sites.length) {
     const e = edit || {}, first = !S.sites.length;
     page(first ? '连接到系统' : e.id ? '修改系统' : '添加系统', '填库存管理的网址，以后点一下就能打开。', `${top}<form class="pf-v6-c-form" novalidate>${field('origin', '网址', e.origin || '', 'type="text" inputmode="url" placeholder="https://" maxlength="200" autocomplete="off" autofocus', '和浏览器地址栏里的一样。')}${field('name', '名字', e.name || '库存管理', 'type="text" maxlength="30" autocomplete="off"', '方便自己认。')}
@@ -34,7 +44,7 @@ async function load() { S = await app.state(); draw(); }
 const go = (id, fast) => app.open(id, fast, $(`#a-${CSS.escape(id)}`).checked);
 const ACT = {
   fast: id => go(id, true), open: id => go(id, false), add() { edit = {}; draw(); }, edit(id) { edit = S.sites.find(s => s.id === id); draw(); }, ask(id) { asking = id; draw(); $('[data-act="remove"]').focus(); }, cancel() { edit = null; asking = ''; draw(); },
-  async remove(id) { await app.remove(id); asking = ''; await load(); }, download: () => app.download(),
+  async remove(id) { await app.remove(id); asking = ''; await load(); }, download: () => app.download(), update: () => app.update(),
 };
 const attempt = async fn => { error = ''; try { await fn(); } catch (e) { error = e.message; draw(); } };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) attempt(() => ACT[b.dataset.act](b.dataset.id)); });
@@ -42,4 +52,7 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)), id = edit?.id;
   attempt(async () => { edit = { ...v, ...(id ? { id } : {}) }; await app.save(edit); edit = null; await load(); });
 });
-app.onChange(() => { edit = null; asking = ''; error = ''; load(); }); load();
+app.onChange(async soft => {
+  // 只是更新的进度：换那一块，正在填的不动
+  if (soft && S) { S = await app.state(); return putUpdate(); }
+  edit = null; asking = ''; error = ''; load(); }); load();

@@ -16,3 +16,4 @@ body { background: var(--pf-t--global--background--color--secondary--default); }
 .brand img { width: 32px; height: 32px; }
 .host { overflow-wrap: anywhere; color: var(--pf-t--global--text--color--subtle); font-size: var(--pf-t--global--font--size--body--sm); }
 [hidden] { display: none !important; }
+#update:empty { display: none; }

@@ -3,8 +3,8 @@
 'use strict';
 const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, net, screen, session, shell } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url');
-const { DOORS, canOpenOutside, cleanConfig, cleanSite, newer, sameOrigin } = require('./lib.js');
-const fast = require('./fast.js');
+const { DOORS, canOpenOutside, cleanConfig, cleanSite, sameOrigin } = require('./lib.js');
+const fast = require('./fast.js'), updates = require('./update.js');
 
 const NAME = '宝德机电库存管理', REPO = 'DavidQyn/baodejidian-wrapper', RELEASES = `https://github.com/${REPO}/releases/latest`;
 const HOME = path.join(__dirname, 'index.html'), HOME_URL = pathToFileURL(HOME).href, ICON = path.join(__dirname, 'icon.png');
@@ -21,7 +21,7 @@ function read() { try { config = cleanConfig(JSON.parse(fs.readFileSync(file(), 
 function save() { const f = file(), t = f + '.new'; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(t, JSON.stringify(config, null, 2)); fs.renameSync(t, f); }
 
 /* ---------- 选系统的窗口 ---------- */
-let home = null, notice = null, update = null; // notice：上次没打开的原因；update：有新版
+let home = null, notice = null, update = null; // notice：上次没打开的原因；update：有新版，{ version, file…, step: 空/百分比/'install', wrong }
 function showHome(why) {
   notice = why || null;
   if (home) { home.webContents.send('changed'); home.show(); return home.focus(); }
@@ -52,6 +52,7 @@ on('remove', async id => {
 });
 on('open', (id, quick, auto) => { const s = siteOf(id); config.auto = auto === true ? { id, fast: quick === true } : config.auto?.id === id ? null : config.auto; save(); openSite(s, quick === true); });
 on('download', () => shell.openExternal(RELEASES));
+on('update', () => { doUpdate(); });
 
 /* ---------- 远程网页的窗口 ---------- */
 let view = null; // { win, site, then }，then：页面打开后接着做的事
@@ -121,12 +122,26 @@ function menu() {
     { label: mac ? NAME : '文件', submenu: [{ label: '切换系统', accelerator: 'CmdOrCtrl+Shift+O', click: () => showHome() }, sep, { label: '打印', accelerator: 'CmdOrCtrl+P', click: inView(wc => wc.print()) }, { label: '存成 PDF', click: inView(toPdf) }, sep, { label: '退出', role: 'quit' }] },
     { label: '编辑', submenu: [{ label: '撤销', role: 'undo' }, { label: '重做', role: 'redo' }, sep, { label: '剪切', role: 'cut' }, { label: '复制', role: 'copy' }, { label: '粘贴', role: 'paste' }, { label: '全选', role: 'selectAll' }] },
     { label: '查看', submenu: [{ label: '后退', accelerator: mac ? 'Cmd+[' : 'Alt+Left', click: goBy(-1) }, { label: '前进', accelerator: mac ? 'Cmd+]' : 'Alt+Right', click: goBy(1) }, { label: '刷新', accelerator: 'CmdOrCtrl+R', click: inView(wc => wc.reload()) }, sep, { label: '放大', accelerator: 'CmdOrCtrl+=', click: zoom(0.5) }, { label: '缩小', accelerator: 'CmdOrCtrl+-', click: zoom(-0.5) }, { label: '原来的大小', accelerator: 'CmdOrCtrl+0', click: zoom(0) }, sep, { label: '全屏', role: 'togglefullscreen' }] },
-    { label: '帮助', submenu: [{ label: '下载最新版', click: () => shell.openExternal(RELEASES) }, { label: '关于', click: () => dialog.showMessageBox({ type: 'info', title: '关于', message: NAME, detail: `版本 ${app.getVersion()}\nElectron ${process.versions.electron}\n许可证 GPL-2.0-only`, buttons: ['好'] }) }] },
+    { label: '帮助', submenu: [{ label: '检查更新', click: () => lookUpdate(true) }, { label: '下载页', click: () => shell.openExternal(RELEASES) }, { label: '关于', click: () => dialog.showMessageBox({ type: 'info', title: '关于', message: NAME, detail: `版本 ${app.getVersion()}\nElectron ${process.versions.electron}\n许可证 GPL-2.0-only`, buttons: ['好'] }) }] },
   ]));
 }
-// 打开时看一眼有没有新版。连不上 GitHub 就算了，不打扰
-async function checkUpdate() {
-  try { const r = await net.fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { signal: AbortSignal.timeout(10000), credentials: 'omit' }), v = r.ok && (await r.json()).tag_name; if (v && newer(v, app.getVersion())) { update = v.replace(/^v/, ''); home?.webContents.send('changed'); } } catch { /* 下次再看 */ }
+/* ---------- 更新 ---------- */
+const changed = () => home?.webContents.send('changed', true);
+// 打开时看一次，之后每 6 小时看一次。连不上 GitHub 就算了，不打扰；自己点的才说结果
+let asked = ''; async function lookUpdate(byHand) {
+  const say = (message, detail = '') => byHand && dialog.showMessageBox({ type: 'info', title: '检查更新', message, detail, buttons: ['好'] });
+  if (update?.step !== undefined) return showHome();
+  try { update = await updates.check(); } catch (e) { console.warn('检查更新', e.message); return say('没有查到', '连不上 GitHub，请过一会儿再试，或者去下载页看看。'); }
+  changed(); if (!update) return say('已经是最新版', `版本 ${app.getVersion()}`);
+  if (home && !byHand || !byHand && asked === update.version) return; asked = update.version; // 选系统的页面上有提示；同一个新版只问一次
+  const r = await dialog.showMessageBox({ type: 'info', title: '检查更新', message: `有新版 ${update.version}`, detail: update.file ? '更新时软件会关掉，装好再自动打开。正在填的内容请先保存。' : '这一份不能自己更新，要去下载页下载。', buttons: [update.file ? '现在更新' : '去下载页', '以后再说'], defaultId: 0, cancelId: 1, noLink: true });
+  if (r.response === 0) { if (update.file) { showHome(); doUpdate(); } else shell.openExternal(RELEASES); }
+}
+async function doUpdate() {
+  const u = update; if (!u?.file || u.step !== undefined) return; u.wrong = ''; u.step = 0; changed();
+  const bar = n => { for (const w of [home, view?.win]) if (w && !w.isDestroyed()) w.setProgressBar(n); };
+  try { await updates.install(u, p => { u.step = p === 100 ? 'install' : p; bar(p === 100 ? 2 : p / 100); changed(); }); }
+  catch (e) { console.warn('更新', e.message); delete u.step; u.wrong = e.message; bar(-1); if (home) changed(); else showHome(); }
 }
 
 /* ---------- 开始 ---------- */
@@ -144,6 +159,6 @@ else {
     read(); menu(); const a = config.auto;
     if (a) openSite(siteOf(a.id), a.fast); else showHome();
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) showHome(); });
-    if (app.isPackaged) checkUpdate();
+    if (app.isPackaged || process.env.UPDATE_API) { updates.tidy(); lookUpdate(); setInterval(lookUpdate, 6 * 3600e3); }
   });
 }

@@ -1,7 +1,7 @@
 {
   "name": "baodejidian-wrapper",
   "productName": "宝德机电库存管理",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "宝德机电库存管理桌面版：指定网址，打开就能用",
   "homepage": "https://github.com/DavidQyn/baodejidian-wrapper",
   "author": "宝德机电",
@@ -14,6 +14,7 @@
     "icon": "node tools/icon.cjs",
     "test": "node --test test/lib.test.mjs",
     "e2e": "node test/e2e.mjs",
+    "e2e:update": "node test/update.mjs",
     "smoke": "node test/smoke.mjs"
   },
   "devDependencies": {

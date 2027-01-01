@@ -35,4 +35,11 @@ function newer(a, b) {
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
   return false;
 }
-module.exports = { DOORS, originOf, sameOrigin, canOpenOutside, cleanSite, cleanConfig, newer };
+// GitHub 的发布里，有没有比现在新、这一份又能装的包。名字要对得上，还要有 SHA-256，不然不装
+const PACK = { exe: 'windows-x64-setup.exe', dmg: 'macos.dmg', AppImage: 'linux-x86_64.AppImage', deb: 'linux-amd64.deb' };
+function pickUpdate(r, kind, now) {
+  if (!r || r.draft || r.prerelease || !newer(r.tag_name, now)) return null; const version = r.tag_name.replace(/^v/, ''); if (!Object.hasOwn(PACK, kind ?? '')) return { version, file: null };
+  const file = `baodejidian-${version}-${PACK[kind]}`, a = Array.isArray(r.assets) && r.assets.find(x => x?.name === file); if (!a) return null; // 还没传完，下次再看
+  const sha256 = /^sha256:([0-9a-f]{64})$/.exec(a.digest)?.[1], size = a.size; return sha256 && Number.isSafeInteger(size) && size > 0 && size < 1e9 ? { version, file, sha256, size } : { version, file: null };
+}
+module.exports = { DOORS, pickUpdate, originOf, sameOrigin, canOpenOutside, cleanSite, cleanConfig, newer };

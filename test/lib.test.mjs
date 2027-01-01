@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fast from '../app/fast.js';
 import lib from '../app/lib.js';
-const { canOpenOutside, cleanConfig, newer, originOf, sameOrigin } = lib;
+const { canOpenOutside, cleanConfig, newer, originOf, pickUpdate, sameOrigin } = lib;
 
 test('网址：收成域名，不加密的不收', () => {
   for (const [a, b] of [['stock.example.com', 'https://stock.example.com'], [' https://Stock.Example.com/admin#me ', 'https://stock.example.com'], ['https://a.example:8443/x', 'https://a.example:8443'], ['localhost:8787', 'http://localhost:8787'], ['http://127.0.0.1:1', 'http://127.0.0.1:1']]) assert.equal(originOf(a), b);
@@ -25,3 +25,9 @@ test('快速登录：只认自己点的那一次，一次就用掉', () => {
   const r = fast.finish('baodejidian://login?code=' + code); assert.equal(r.site, site); assert.equal(createHash('sha256').update(r.verifier).digest('hex'), url.split('app=')[1]); assert.equal(fast.finish('baodejidian://login?code=' + code), null);
 });
 test('版本比较', () => { assert.ok(newer('v1.10.0', '1.9.9')); for (const [a, b] of [['1.0.0', '1.0.0'], ['1.0.0', '1.0.1'], ['ci', '1.0.0'], ['2.0.0-beta.1', '1.0.0']]) assert.ok(!newer(a, b)); });
+test('更新：只认比现在新、名字对、有 SHA-256 的包', () => {
+  const a = { name: 'baodejidian-1.3.0-windows-x64-setup.exe', size: 9, digest: 'sha256:' + 'a'.repeat(64) }, r = { tag_name: 'v1.3.0', assets: [{ ...a, name: 'evil.exe' }, a] };
+  assert.deepEqual(pickUpdate(r, 'exe', '1.2.0'), { version: '1.3.0', file: a.name, sha256: 'a'.repeat(64), size: 9 }); assert.equal(pickUpdate(r, 'dmg', '1.2.0'), null); assert.equal(pickUpdate(r, null, '1.2.0').file, null);
+  for (const [x, now] of [[r, '1.3.0'], [{ ...r, draft: true }, '1.2.0'], [{ ...r, prerelease: true }, '1.2.0'], [{ ...r, tag_name: 'v1.3.0/../x' }, '1.2.0'], [null, '1.2.0'], [{ message: 'rate limit' }, '1.2.0']]) assert.equal(pickUpdate(x, 'exe', now), null);
+  for (const bad of [{ digest: null }, { digest: 'sha256:zz' }, { size: 0 }, { size: 2e9 }]) assert.equal(pickUpdate({ ...r, assets: [{ ...a, ...bad }] }, 'exe', '1.2.0').file, null);
+});
