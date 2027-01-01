@@ -3,7 +3,7 @@
 'use strict';
 const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, net, screen, session, shell } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url');
-const { DOORS, canOpenOutside, cleanConfig, cleanSite, sameOrigin } = require('./lib.js');
+const { canOpenOutside, cleanConfig, cleanSite, sameOrigin } = require('./lib.js');
 const fast = require('./fast.js'), updates = require('./update.js');
 
 const NAME = '宝德机电库存管理', REPO = 'DavidQyn/baodejidian-wrapper', RELEASES = `https://github.com/${REPO}/releases/latest`;
@@ -41,14 +41,13 @@ const siteOf = id => { const s = config.sites.find(x => x.id === id); if (!s) th
 on('state', () => ({ sites: config.sites, auto: config.auto, notice, update, version: app.getVersion() }));
 on('save', x => {
   const s = cleanSite(x), i = config.sites.findIndex(y => y.id === s.id);
-  if (config.sites.some(y => y.id !== s.id && y.origin === s.origin && y.door === s.door)) throw new Error('这个网址和入口已经加过了');
+  if (config.sites.some(y => y.id !== s.id && y.origin === s.origin)) throw new Error('这个网址已经加过了');
   if (i < 0) config.sites.push(s); else config.sites[i] = s;
   save();
 });
 on('remove', async id => {
   const s = siteOf(id); config.sites = config.sites.filter(x => x !== s); if (config.auto?.id === id) config.auto = null; save();
-  // 同一个网址没有别的入口在用了，登录状态一起清掉
-  if (!config.sites.some(x => x.origin === s.origin)) { if (view?.site.origin === s.origin) view.win.destroy(); await session.fromPartition(partition(s.origin)).clearStorageData(); }
+  if (view?.site.origin === s.origin) view.win.destroy(); await session.fromPartition(partition(s.origin)).clearStorageData(); // 登录状态一起清掉
 });
 on('open', (id, quick, auto) => { const s = siteOf(id); config.auto = auto === true ? { id, fast: quick === true } : config.auto?.id === id ? null : config.auto; save(); openSite(s, quick === true); });
 on('download', () => shell.openExternal(RELEASES));
@@ -70,11 +69,11 @@ function makeSession(origin) {
   });
 }
 // 快速登录：还登录着就不用做什么，要登录就去系统浏览器
-const quick = async me => { if (await fast.look(me.win.webContents) === 'login') await shell.openExternal(fast.begin(me.site, DOORS[me.site.door])); };
+const quick = async me => { if (await fast.look(me.win.webContents) === 'login') await shell.openExternal(fast.begin(me.site)); };
 // 从浏览器回来了：换成登录，再刷新页面
 async function back(url) {
   const r = fast.finish(url); if (!r || !config.sites.some(s => s.id === r.site.id)) return wake();
-  openSite(r.site, async me => { const wrong = await fast.trade(me.win.webContents, r); if (wrong) return dialog.showMessageBox(me.win, { type: 'warning', message: '没有登录成', detail: wrong, buttons: ['好'] }); me.win.loadURL(me.site.origin + DOORS[me.site.door]).catch(() => { /* did-fail-load 里处理 */ }); });
+  openSite(r.site, async me => { const wrong = await fast.trade(me.win.webContents, r); if (wrong) return dialog.showMessageBox(me.win, { type: 'warning', message: '没有登录成', detail: wrong, buttons: ['好'] }); me.win.loadURL(me.site.origin + '/').catch(() => { /* did-fail-load 里处理 */ }); });
 }
 const wake = () => { const w = view?.win || home; if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } else showHome(); };
 // then 是 true 就快速登录
@@ -98,7 +97,7 @@ function openSite(site, then) {
     editMenu(win);
   }
   view.site = site; view.then = then === true ? quick : then || null; view.win.show(); view.win.focus();
-  view.win.loadURL(site.origin + DOORS[site.door]).catch(() => { /* did-fail-load 里处理 */ });
+  view.win.loadURL(site.origin + '/').catch(() => { /* did-fail-load 里处理 */ });
   home?.close();
 }
 

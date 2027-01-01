@@ -8,7 +8,7 @@ const SCHEME = 'baodejidian', WAIT = 10 * 60e3;
 let waiting = null; // { verifier, site, exp }，只认最近点的那一次
 
 // 返回要在浏览器里打开的网址
-function begin(site, door) { const verifier = randomBytes(32).toString('base64url'); waiting = { verifier, site, exp: Date.now() + WAIT }; return `${site.origin}${door}?app=${createHash('sha256').update(verifier).digest('hex')}`; }
+function begin(site) { const verifier = randomBytes(32).toString('base64url'); waiting = { verifier, site, exp: Date.now() + WAIT }; return `${site.origin}/?app=${createHash('sha256').update(verifier).digest('hex')}`; }
 // 浏览器交回来的网址，对得上就返回 { site, code, verifier }，对不上返回 null
 function finish(url) {
   let u; try { u = new URL(url); } catch { return null; }
