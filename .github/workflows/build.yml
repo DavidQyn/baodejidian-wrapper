@@ -77,7 +77,7 @@ jobs:
         shell: pwsh
         run: |
           Start-Process -Wait (Get-ChildItem "$env:RUNNER_TEMP\app\Uninstall*.exe").FullName -ArgumentList '/S', "_?=$env:RUNNER_TEMP\app"
-          npx electron-builder --win --publish never -c.extraMetadata.version=0.0.1 -c.directories.output=old
+          npx electron-builder --win --publish never '-c.extraMetadata.version=0.0.1' '-c.directories.output=old'; if ($LASTEXITCODE) { exit 1 }
           Start-Process -Wait (Get-ChildItem old/*-setup.exe).FullName -ArgumentList '/S', '/allusers', "/D=$env:ProgramFiles\baodejidian"
           node test/update.mjs "$env:ProgramFiles\baodejidian\baodejidian.exe"
       - name: 旧版更新到最新版
