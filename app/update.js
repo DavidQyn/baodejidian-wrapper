@@ -22,15 +22,22 @@ async function check() {
   const r = await net.fetch(API, { signal: AbortSignal.timeout(15000), credentials: 'omit', headers: { Accept: 'application/vnd.github+json' } }); if (!r.ok) throw new Error(`GitHub 回了 ${r.status}`);
   const u = pickUpdate(await r.json(), await kind(), app.getVersion()); return u && { ...u, url: u.file && `${FILES}/v${u.version}/${u.file}` };
 }
+// 每一次跳转都先看要去哪里，不是 GitHub 自己的下载网址就不去
+const OURS = app.isPackaged ? /^https:\/\/(github\.com|[\w-]+\.githubusercontent\.com)\// : /^http:\/\/127\.0\.0\.1:/;
+const open = (url, signal) => new Promise((ok, no) => {
+  const q = net.request({ url, redirect: 'manual', credentials: 'omit' }), stop = why => { no(new Error(why)); q.abort(); };
+  signal.addEventListener('abort', () => q.abort(), { once: true }); q.on('error', no); q.on('abort', () => no(new Error('断开了')));
+  q.on('redirect', (code, method, to) => { if (OURS.test(to)) q.followRedirect(); else stop('被转到了别的网址'); });
+  q.on('response', r => { if (r.statusCode === 200) ok(r); else stop(`GitHub 回了 ${r.statusCode}`); }); q.end();
+});
 // 边下边算 SHA-256。一分钟没有新数据就算断了
 async function download(u, to, tell) {
   const stop = new AbortController(); let timer; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 60000); }; alive();
   const hash = createHash('sha256'), out = await fs.promises.open(to, 'wx', 0o600); let n = 0;
   try {
-    const r = await net.fetch(u.url, { signal: stop.signal, credentials: 'omit' }); if (!r.ok || !r.body) throw new Error(`GitHub 回了 ${r.status}`); if (app.isPackaged && !/^https:\/\/(github\.com|[\w-]+\.githubusercontent\.com)\//.test(r.url)) throw new Error('被转到了别的网址');
-    for await (const part of r.body) { alive(); n += part.length; if (n > u.size) throw new Error('文件比说好的大'); hash.update(part); await out.writeFile(part); tell(Math.floor(n / u.size * 100)); }
+    for await (const part of await open(u.url, stop.signal)) { alive(); n += part.length; if (n > u.size) { stop.abort(); throw new Error('文件比说好的大'); } hash.update(part); await out.writeFile(part); tell(Math.floor(n / u.size * 100)); }
     await out.sync();
-  } catch (e) { throw new Error(stop.signal.aborted ? '网络断了，没有下载完。' : `没有下载完（${e.message}）。`); } finally { clearTimeout(timer); await out.close(); }
+  } catch (e) { throw new Error(stop.signal.aborted && n <= u.size ? '网络断了，没有下载完。' : `没有下载完（${e.message}）。`); } finally { clearTimeout(timer); await out.close(); }
   if (n !== u.size || hash.digest('hex') !== u.sha256) throw new Error('下载的文件和发布的不一样，没有安装。');
 }
 // Mac：打开 DMG，把里面的软件拷到旁边，再和现在这份对调。中间出错就换回来

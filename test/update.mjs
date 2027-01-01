@@ -24,12 +24,14 @@ if (process.argv[2]) {
   console.log('更新到', want, '并且重新打开了'); process.exit(0);
 }
 const ROOT = path.resolve(import.meta.dirname, '..'), mark = path.join(tmp, 'started'), mine = path.join(tmp, 'app.AppImage'), fresh = Buffer.from(`#!/bin/sh\necho "$@" > ${mark}\n${'#'.repeat(3e6)}\n`); writeFileSync(mine, '#!/bin/sh\n'); chmodSync(mine, 0o755);
-let bad = true; const name = 'baodejidian-9.9.9-linux-x86_64.AppImage', server = createServer((q, r) => {
+let bad = true, away = true; const name = 'baodejidian-9.9.9-linux-x86_64.AppImage', server = createServer((q, r) => {
   if (q.url === '/api') return r.end(JSON.stringify({ tag_name: 'v9.9.9', assets: [{ name, size: fresh.length, digest: 'sha256:' + createHash('sha256').update(fresh).digest('hex') }] }));
-  assert.equal(q.url, `/files/v9.9.9/${name}`); const x = Buffer.from(fresh); if (bad) x[x.length - 2] ^= 1; r.write(x.subarray(0, 1.5e6)); setTimeout(() => r.end(x.subarray(1.5e6)), 1500);
+  if (q.url === `/files/v9.9.9/${name}`) { r.writeHead(302, { Location: `http://${away ? 'localhost' : '127.0.0.1'}:${server.address().port}/blob` }); return r.end(); }
+  assert.equal(q.url, '/blob'); assert.ok(!away, '不该去别的网址'); const x = Buffer.from(fresh); if (bad) x[x.length - 2] ^= 1; r.write(x.subarray(0, 1.5e6)); setTimeout(() => r.end(x.subarray(1.5e6)), 1500);
 }).listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r)); const base = `http://127.0.0.1:${server.address().port}`, SHOTS = process.env.SHOTS; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const a = await _electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: [...linux, ROOT, `--user-data-dir=${tmp}/data`], env: { ...process.env, UPDATE_API: base + '/api', UPDATE_FILES: base + '/files', UPDATE_KIND: 'AppImage', APPIMAGE: mine } });
 const home = await a.firstWindow(), shot = async n => { if (SHOTS) await home.screenshot({ path: path.join(SHOTS, n + '.png') }); }; await home.locator('[data-act=update]').waitFor(); await home.fill('[name=origin]', 'stock.example.com'); await shot('update-1');
+await home.click('[data-act=update]'); await home.getByText('被转到了别的网址').waitFor(); away = false; console.log('ok 转到别的网址：不下载');
 await home.click('[data-act=update]'); await home.getByText(/^[1-9]\d?%$/).waitFor(); await shot('update-2'); await home.getByText('和发布的不一样').waitFor(); await shot('update-3');
 assert.equal(readFileSync(mine, 'utf8'), '#!/bin/sh\n'); assert.ok(!existsSync(mine + '.new')); assert.equal(await home.inputValue('[name=origin]'), 'stock.example.com'); console.log('ok 文件被改过：不装，正在填的还在');
 bad = false; const closed = new Promise(r => a.process().once('exit', r)); await home.click('[data-act=update]'); await closed; await until(() => existsSync(mark), 15000, '重新打开'); assert.ok(readFileSync(mine).equals(fresh)); console.log('ok 换成新版，自己重新打开'); process.exit(0);
