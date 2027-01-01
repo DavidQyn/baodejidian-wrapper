@@ -53,6 +53,10 @@ npx electron-builder --win                # 打包，在 dist/
 
 发新版：改 `package.json` 的版本，推到 `main`。测试和打包都过了，会自动打标签（如 `v1.0.1`）并发到 Releases。版本没改的，只测试和打包，不发布。
 
+更新只认 `DavidQyn/baodejidian-wrapper` 这个地址。改 GitHub 用户名或仓库名以前，要先发一版换成新地址，等大家都更新了再改。不然旧名字空出来，别人注册了就能给所有电脑发更新。
+
+想试旧版能不能更新到最新版，手动运行一次“打包”，勾上 `update`。
+
 打包方式参考 [maskrom-studio](https://github.com/gahingwoo/maskrom-studio)（Electron 和 electron-builder），外壳的做法参考 [Cockpit Client](https://github.com/cockpit-project/cockpit/tree/main/src/client)（一个窗口装着网页，可以选连哪一台）。
 
 ## 许可证
