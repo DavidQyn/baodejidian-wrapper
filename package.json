@@ -1,7 +1,7 @@
 {
   "name": "baodejidian-wrapper",
   "productName": "宝德机电库存管理",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "宝德机电库存管理桌面版：指定网址，打开就能用",
   "homepage": "https://github.com/DavidQyn/baodejidian-wrapper",
   "author": "宝德机电",
@@ -29,6 +29,7 @@
     "executableName": "baodejidian",
     "directories": { "output": "dist" },
     "files": ["app/**/*", "package.json"],
+    "protocols": [{ "name": "宝德机电库存管理", "schemes": ["baodejidian"] }],
     "extraResources": [{ "from": "LICENSE", "to": "LICENSE.txt" }],
     "electronLanguages": ["zh-CN", "en-US"],
     "npmRebuild": false,
@@ -42,7 +43,7 @@
       "resetAdHocDarwinSignature": true
     },
     "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "installerLanguages": ["zh_CN"], "language": "2052", "shortcutName": "宝德机电库存管理", "artifactName": "baodejidian-${version}-windows-x64-setup.${ext}" },
+    "nsis": { "oneClick": false, "include": "build/installer.nsh", "perMachine": false, "allowToChangeInstallationDirectory": true, "installerLanguages": ["zh_CN"], "language": "2052", "shortcutName": "宝德机电库存管理", "artifactName": "baodejidian-${version}-windows-x64-setup.${ext}" },
     "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "category": "public.app-category.business", "icon": "build/icon.png", "identity": "-", "hardenedRuntime": false, "artifactName": "baodejidian-${version}-macos.${ext}" },
     "linux": { "target": [{ "target": "AppImage", "arch": ["x64"] }, { "target": "deb", "arch": ["x64"] }], "category": "Office", "icon": "build/icon.png", "maintainer": "baodejidian", "artifactName": "baodejidian-${version}-linux-${arch}.${ext}" }
   }

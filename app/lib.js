@@ -27,8 +27,7 @@ function cleanConfig(raw) {
   const sites = []; for (const x of Array.isArray(raw?.sites) ? raw.sites.slice(0, 50) : []) try { const s = cleanSite(x); if (!sites.some(y => y.id === s.id)) sites.push(s); } catch { /* 丢掉 */ }
   const a = raw?.auto, auto = a && sites.some(s => s.id === a.id) ? { id: a.id, fast: a.fast === true } : null;
   const w = raw?.win, num = k => Number.isInteger(w?.[k]), win = num('width') && num('height') ? { width: Math.max(480, w.width), height: Math.max(400, w.height), ...(num('x') && num('y') ? { x: w.x, y: w.y } : {}), max: w.max === true } : null;
-  const keys = [...new Set(Array.isArray(raw?.keys) ? raw.keys : [])].filter(o => sites.some(s => s.origin === o)); // 在这台电脑上用成过通行密钥的网址
-  return { sites, auto, win, keys };
+  return { sites, auto, win };
 }
 // 1.10.0 比 1.9.0 新
 function newer(a, b) {

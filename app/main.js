@@ -4,12 +4,10 @@
 const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, net, screen, session, shell } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url');
 const { DOORS, canOpenOutside, cleanConfig, cleanSite, newer, sameOrigin } = require('./lib.js');
-const fastLogin = require('./fast.js');
+const fast = require('./fast.js');
 
 const NAME = '宝德机电库存管理', REPO = 'DavidQyn/baodejidian-wrapper', RELEASES = `https://github.com/${REPO}/releases/latest`;
 const HOME = path.join(__dirname, 'index.html'), HOME_URL = pathToFileURL(HOME).href, ICON = path.join(__dirname, 'icon.png');
-// 系统自带的窗口能不能做指纹、人脸、PIN。macOS 要付费签名才行，Linux 没有
-const HELLO = process.platform === 'win32' || process.env.WRAPPER_TEST_HELLO === '1';
 
 // 请求头里不能有中文，换成英文名
 app.userAgentFallback = app.userAgentFallback.replace(/ \S+ (Chrome\/\S+) Electron\/\S+/, ` $1 BaodejidianWrapper/${app.getVersion()}`);
@@ -39,9 +37,8 @@ function on(name, fn) {
     try { return { ok: await fn(...args) }; } catch (err) { return { error: err.message }; }
   });
 }
-const setKey = (origin, yes) => { if (config.keys.includes(origin) === yes) return; config.keys = config.keys.filter(o => o !== origin).concat(yes ? origin : []); try { save(); } catch (e) { console.warn(e.message); } home?.webContents.send('changed'); };
 const siteOf = id => { const s = config.sites.find(x => x.id === id); if (!s) throw new Error('这个系统已经删掉了'); return s; };
-on('state', () => ({ sites: config.sites.map(s => ({ ...s, key: HELLO && config.keys.includes(s.origin) })), auto: config.auto, hello: HELLO, notice, update, version: app.getVersion() }));
+on('state', () => ({ sites: config.sites, auto: config.auto, notice, update, version: app.getVersion() }));
 on('save', x => {
   const s = cleanSite(x), i = config.sites.findIndex(y => y.id === s.id);
   if (config.sites.some(y => y.id !== s.id && y.origin === s.origin && y.door === s.door)) throw new Error('这个网址和入口已经加过了');
@@ -51,13 +48,13 @@ on('save', x => {
 on('remove', async id => {
   const s = siteOf(id); config.sites = config.sites.filter(x => x !== s); if (config.auto?.id === id) config.auto = null; save();
   // 同一个网址没有别的入口在用了，登录状态一起清掉
-  if (!config.sites.some(x => x.origin === s.origin)) { setKey(s.origin, false); if (view?.site.origin === s.origin) view.win.destroy(); await session.fromPartition(partition(s.origin)).clearStorageData(); }
+  if (!config.sites.some(x => x.origin === s.origin)) { if (view?.site.origin === s.origin) view.win.destroy(); await session.fromPartition(partition(s.origin)).clearStorageData(); }
 });
-on('open', (id, fast, auto) => { const s = siteOf(id); config.auto = auto === true ? { id, fast: fast === true } : config.auto?.id === id ? null : config.auto; save(); openSite(s, fast === true); });
+on('open', (id, quick, auto) => { const s = siteOf(id); config.auto = auto === true ? { id, fast: quick === true } : config.auto?.id === id ? null : config.auto; save(); openSite(s, quick === true); });
 on('download', () => shell.openExternal(RELEASES));
 
 /* ---------- 远程网页的窗口 ---------- */
-let view = null; // { win, site, fast }
+let view = null; // { win, site, then }，then：页面打开后接着做的事
 const partition = origin => 'persist:' + origin.replace(/[^a-z\d.-]+/g, '_'); // 每个网址的登录状态各放各的
 function makeSession(origin) {
   const s = session.fromPartition(partition(origin)); if (s.ready) return; s.ready = true;
@@ -66,37 +63,40 @@ function makeSession(origin) {
   s.setPermissionRequestHandler((wc, what, done, d) => done(may(d.requestingUrl, what))); s.setPermissionCheckHandler((wc, what, from) => may(from, what));
   s.setDevicePermissionHandler(() => false); s.setSpellCheckerEnabled(false);
   s.on('will-download', (e, item) => item.setSaveDialogOptions({ title: '存到哪里', defaultPath: path.join(app.getPath('downloads'), path.basename(item.getFilename())) }));
-  // 在这里加成过、登录成过通行密钥，才给“快速登录”，不然 Windows 只会弹一句看不懂的英文。点了快速登录却又改用密码的，说明用不了了，收回
-  s.webRequest.onCompleted({ urls: [origin + '/api/*'] }, d => {
-    if (d.method !== 'POST' || d.statusCode !== 200) return; const p = new URL(d.url).pathname;
-    if (p === '/api/passkey/add' || p === '/api/passkey/login') setKey(origin, true); else if (p === '/api/login' && view?.tried) setKey(origin, false); else return;
-    if (view) view.tried = false;
-  });
   // 找到了通行密钥，要回答用哪一个，不回答网页会一直等。只有一个就用它，有几个就问
   s.on('select-webauthn-account', async (e, d, done) => {
     let id; try { const a = d.accounts; if (a.length === 1) { id = a[0].credentialId; return; } const r = await dialog.showMessageBox(view.win, { message: '用哪个账号登录？', buttons: [...a.map(x => x.name || x.displayName || '没有名字'), '取消'], cancelId: a.length, noLink: true }); id = a[r.response]?.credentialId; } finally { done(id); }
   });
 }
-function openSite(site, fast) {
+// 快速登录：还登录着就不用做什么，要登录就去系统浏览器
+const quick = async me => { if (await fast.look(me.win.webContents) === 'login') await shell.openExternal(fast.begin(me.site, DOORS[me.site.door])); };
+// 从浏览器回来了：换成登录，再刷新页面
+async function back(url) {
+  const r = fast.finish(url); if (!r || !config.sites.some(s => s.id === r.site.id)) return wake();
+  openSite(r.site, async me => { const wrong = await fast.trade(me.win.webContents, r); if (wrong) return dialog.showMessageBox(me.win, { type: 'warning', message: '没有登录成', detail: wrong, buttons: ['好'] }); me.win.loadURL(me.site.origin + DOORS[me.site.door]).catch(() => { /* did-fail-load 里处理 */ }); });
+}
+const wake = () => { const w = view?.win || home; if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } else showHome(); };
+// then 是 true 就快速登录
+function openSite(site, then) {
   if (view && view.site.origin !== site.origin) view.win.destroy();
   if (!view) {
     makeSession(site.origin); const b = config.win, seen = b && b.x !== undefined && screen.getAllDisplays().some(({ workArea: a }) => b.x + 100 < a.x + a.width && b.x + b.width - 100 > a.x && b.y >= a.y && b.y + 50 < a.y + a.height);
     const win = new BrowserWindow({ width: b?.width || 1280, height: b?.height || 860, ...(seen ? { x: b.x, y: b.y } : {}), minWidth: 480, minHeight: 400, title: NAME, icon: ICON, webPreferences: { partition: partition(site.origin), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false } });
     if (b?.max) win.maximize();
-    const me = view = { win, site, fast: false }, wc = win.webContents;
+    const me = view = { win, site, then: null }, wc = win.webContents;
     win.on('close', () => { config.win = { ...win.getNormalBounds(), max: win.isMaximized() }; try { save(); } catch (e) { console.warn(e.message); } });
     win.on('closed', () => { if (view === me) view = null; });
-    const back = text => { showHome({ text }); win.destroy(); }; // 先开后关，不然最后一个窗口没了，软件会退出
+    const giveUp = text => { showHome({ text }); win.destroy(); }; // 先开后关，不然最后一个窗口没了，软件会退出
     // 只能留在这个网址里，别的链接交给系统浏览器
     const leave = (e, url) => { if (sameOrigin(url, me.site.origin)) return; e.preventDefault(); if (canOpenOutside(url)) shell.openExternal(url); };
     wc.on('will-navigate', e => leave(e, e.url)); wc.on('will-redirect', e => { if (e.isMainFrame) leave(e, e.url); });
     wc.setWindowOpenHandler(({ url }) => { if (sameOrigin(url, me.site.origin)) setImmediate(() => wc.loadURL(url)); else if (canOpenOutside(url)) shell.openExternal(url); return { action: 'deny' }; });
-    wc.on('did-fail-load', (e, code, text, url, main) => { if (!main || code === -3) return; const s = me.site; back(`打不开“${s.name}”。请检查网络和网址，再试一次。（${text || code}）`); });
-    wc.on('did-finish-load', () => { if (!me.fast) return; me.fast = false; fastLogin(wc).then(r => { me.tried = r === 'clicked'; }).catch(err => console.warn('快速登录', err.message)); });
-    wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit' && !win.isDestroyed()) { back(`“${me.site.name}”意外停了，请再打开一次。`); } });
+    wc.on('did-fail-load', (e, code, text, url, main) => { if (!main || code === -3) return; const s = me.site; giveUp(`打不开“${s.name}”。请检查网络和网址，再试一次。（${text || code}）`); });
+    wc.on('did-finish-load', () => { const f = me.then; me.then = null; f?.(me)?.catch(err => console.warn('快速登录', err.message)); });
+    wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit' && !win.isDestroyed()) { giveUp(`“${me.site.name}”意外停了，请再打开一次。`); } });
     editMenu(win);
   }
-  view.site = site; view.fast = fast && HELLO && config.keys.includes(site.origin); view.win.show(); view.win.focus();
+  view.site = site; view.then = then === true ? quick : then || null; view.win.show(); view.win.focus();
   view.win.loadURL(site.origin + DOORS[site.door]).catch(() => { /* did-fail-load 里处理 */ });
   home?.close();
 }
@@ -132,11 +132,15 @@ async function checkUpdate() {
 /* ---------- 开始 ---------- */
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { const w = view?.win || home; if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } else showHome(); });
+  // 浏览器交回来的网址：Windows 和 Linux 放在第二次启动的参数里，macOS 是单独的事件
+  const isOurs = x => x.startsWith(fast.SCHEME + '://');
+  app.on('second-instance', (e, argv) => { const url = argv.find(isOurs); if (url) back(url); else wake(); });
+  app.on('open-url', (e, url) => { e.preventDefault(); if (isOurs(url) && app.isReady()) back(url); });
   app.on('web-contents-created', (e, wc) => wc.on('will-attach-webview', x => x.preventDefault()));
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   app.whenReady().then(() => {
     session.defaultSession.setSpellCheckerEnabled(false); // 不然会去谷歌下载英文词典
+    if (app.isPackaged) app.setAsDefaultProtocolClient(fast.SCHEME);
     read(); menu(); const a = config.auto;
     if (a) openSite(siteOf(a.id), a.fast); else showHome();
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) showHome(); });

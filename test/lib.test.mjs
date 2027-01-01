@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fast from '../app/fast.js';
 import lib from '../app/lib.js';
 const { canOpenOutside, cleanConfig, newer, originOf, sameOrigin } = lib;
 
@@ -13,8 +15,13 @@ test('只认同一个网址，外面只开网页和邮件', () => {
   assert.ok(canOpenOutside('https://x.example')); for (const x of ['file:///c:/windows', 'ms-settings:', 'javascript:1', 'http://x.example', 'x']) assert.ok(!canOpenOutside(x), x);
 });
 test('设置文件坏了一部分，别的还在', () => {
-  for (const x of [null, 1, [], { sites: 1 }]) assert.deepEqual(cleanConfig(x), { sites: [], auto: null, win: null, keys: [] });
-  const ok = { id: 'a', name: '库存', origin: 'https://a.example', door: 'admin' }, c = cleanConfig({ sites: [ok, { ...ok }, { id: 'b', name: 'x', origin: 'http://b.example' }, null], auto: { id: 'a', fast: 1 }, win: { width: 1, height: 900, x: 0 }, keys: ['https://a.example', 'https://a.example', 'https://z.example', 1] });
-  assert.deepEqual(c, { sites: [ok], auto: { id: 'a', fast: false }, win: { width: 480, height: 900, max: false }, keys: ['https://a.example'] }); assert.equal(cleanConfig({ sites: [ok], auto: { id: 'z' } }).auto, null);
+  for (const x of [null, 1, [], { sites: 1 }]) assert.deepEqual(cleanConfig(x), { sites: [], auto: null, win: null });
+  const ok = { id: 'a', name: '库存', origin: 'https://a.example', door: 'admin' }, c = cleanConfig({ sites: [ok, { ...ok }, { id: 'b', name: 'x', origin: 'http://b.example' }, null], auto: { id: 'a', fast: 1 }, win: { width: 1, height: 900, x: 0 } });
+  assert.deepEqual(c, { sites: [ok], auto: { id: 'a', fast: false }, win: { width: 480, height: 900, max: false } }); assert.equal(cleanConfig({ sites: [ok], auto: { id: 'z' } }).auto, null);
+});
+test('快速登录：只认自己点的那一次，一次就用掉', () => {
+  const site = { id: 'a', origin: 'https://a.example' }, code = 'c'.repeat(43), url = fast.begin(site, '/admin'); assert.match(url, /^https:\/\/a\.example\/admin\?app=[0-9a-f]{64}$/);
+  for (const x of ['x', 'https://login?code=' + code, 'baodejidian://other?code=' + code, 'baodejidian://login', 'baodejidian://login?code=' + code + 'x']) assert.equal(fast.finish(x), null, x);
+  const r = fast.finish('baodejidian://login?code=' + code); assert.equal(r.site, site); assert.equal(createHash('sha256').update(r.verifier).digest('hex'), url.split('app=')[1]); assert.equal(fast.finish('baodejidian://login?code=' + code), null);
 });
 test('版本比较', () => { assert.ok(newer('v1.10.0', '1.9.9')); for (const [a, b] of [['1.0.0', '1.0.0'], ['1.0.0', '1.0.1'], ['ci', '1.0.0'], ['2.0.0-beta.1', '1.0.0']]) assert.ok(!newer(a, b)); });
