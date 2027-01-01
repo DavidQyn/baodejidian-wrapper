@@ -39,8 +39,9 @@ function on(name, fn) {
     try { return { ok: await fn(...args) }; } catch (err) { return { error: err.message }; }
   });
 }
+const setKey = (origin, yes) => { if (config.keys.includes(origin) === yes) return; config.keys = config.keys.filter(o => o !== origin).concat(yes ? origin : []); try { save(); } catch (e) { console.warn(e.message); } home?.webContents.send('changed'); };
 const siteOf = id => { const s = config.sites.find(x => x.id === id); if (!s) throw new Error('这个系统已经删掉了'); return s; };
-on('state', () => ({ sites: config.sites, auto: config.auto, hello: HELLO, notice, update, version: app.getVersion() }));
+on('state', () => ({ sites: config.sites.map(s => ({ ...s, key: HELLO && config.keys.includes(s.origin) })), auto: config.auto, hello: HELLO, notice, update, version: app.getVersion() }));
 on('save', x => {
   const s = cleanSite(x), i = config.sites.findIndex(y => y.id === s.id);
   if (config.sites.some(y => y.id !== s.id && y.origin === s.origin && y.door === s.door)) throw new Error('这个网址和入口已经加过了');
@@ -50,7 +51,7 @@ on('save', x => {
 on('remove', async id => {
   const s = siteOf(id); config.sites = config.sites.filter(x => x !== s); if (config.auto?.id === id) config.auto = null; save();
   // 同一个网址没有别的入口在用了，登录状态一起清掉
-  if (!config.sites.some(x => x.origin === s.origin)) { if (view?.site.origin === s.origin) view.win.destroy(); await session.fromPartition(partition(s.origin)).clearStorageData(); }
+  if (!config.sites.some(x => x.origin === s.origin)) { setKey(s.origin, false); if (view?.site.origin === s.origin) view.win.destroy(); await session.fromPartition(partition(s.origin)).clearStorageData(); }
 });
 on('open', (id, fast, auto) => { const s = siteOf(id); config.auto = auto === true ? { id, fast: fast === true } : config.auto?.id === id ? null : config.auto; save(); openSite(s, fast === true); });
 on('download', () => shell.openExternal(RELEASES));
@@ -65,6 +66,12 @@ function makeSession(origin) {
   s.setPermissionRequestHandler((wc, what, done, d) => done(may(d.requestingUrl, what))); s.setPermissionCheckHandler((wc, what, from) => may(from, what));
   s.setDevicePermissionHandler(() => false); s.setSpellCheckerEnabled(false);
   s.on('will-download', (e, item) => item.setSaveDialogOptions({ title: '存到哪里', defaultPath: path.join(app.getPath('downloads'), path.basename(item.getFilename())) }));
+  // 在这里加成过、登录成过通行密钥，才给“快速登录”，不然 Windows 只会弹一句看不懂的英文。点了快速登录却又改用密码的，说明用不了了，收回
+  s.webRequest.onCompleted({ urls: [origin + '/api/*'] }, d => {
+    if (d.method !== 'POST' || d.statusCode !== 200) return; const p = new URL(d.url).pathname;
+    if (p === '/api/passkey/add' || p === '/api/passkey/login') setKey(origin, true); else if (p === '/api/login' && view?.tried) setKey(origin, false); else return;
+    if (view) view.tried = false;
+  });
   // 找到了通行密钥，要回答用哪一个，不回答网页会一直等。只有一个就用它，有几个就问
   s.on('select-webauthn-account', async (e, d, done) => {
     let id; try { const a = d.accounts; if (a.length === 1) { id = a[0].credentialId; return; } const r = await dialog.showMessageBox(view.win, { message: '用哪个账号登录？', buttons: [...a.map(x => x.name || x.displayName || '没有名字'), '取消'], cancelId: a.length, noLink: true }); id = a[r.response]?.credentialId; } finally { done(id); }
@@ -85,11 +92,11 @@ function openSite(site, fast) {
     wc.on('will-navigate', e => leave(e, e.url)); wc.on('will-redirect', e => { if (e.isMainFrame) leave(e, e.url); });
     wc.setWindowOpenHandler(({ url }) => { if (sameOrigin(url, me.site.origin)) setImmediate(() => wc.loadURL(url)); else if (canOpenOutside(url)) shell.openExternal(url); return { action: 'deny' }; });
     wc.on('did-fail-load', (e, code, text, url, main) => { if (!main || code === -3) return; const s = me.site; back(`打不开“${s.name}”。请检查网络和网址，再试一次。（${text || code}）`); });
-    wc.on('did-finish-load', () => { if (!me.fast) return; me.fast = false; fastLogin(wc).catch(err => console.warn('快速登录', err.message)); });
+    wc.on('did-finish-load', () => { if (!me.fast) return; me.fast = false; fastLogin(wc).then(r => { me.tried = r === 'clicked'; }).catch(err => console.warn('快速登录', err.message)); });
     wc.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit' && !win.isDestroyed()) { back(`“${me.site.name}”意外停了，请再打开一次。`); } });
     editMenu(win);
   }
-  view.site = site; view.fast = fast; view.win.show(); view.win.focus();
+  view.site = site; view.fast = fast && HELLO && config.keys.includes(site.origin); view.win.show(); view.win.focus();
   view.win.loadURL(site.origin + DOORS[site.door]).catch(() => { /* did-fail-load 里处理 */ });
   home?.close();
 }
@@ -131,7 +138,7 @@ else {
   app.whenReady().then(() => {
     session.defaultSession.setSpellCheckerEnabled(false); // 不然会去谷歌下载英文词典
     read(); menu(); const a = config.auto;
-    if (a) openSite(siteOf(a.id), a.fast && HELLO); else showHome();
+    if (a) openSite(siteOf(a.id), a.fast); else showHome();
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) showHome(); });
     if (app.isPackaged) checkUpdate();
   });

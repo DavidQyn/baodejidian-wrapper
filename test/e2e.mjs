@@ -41,7 +41,7 @@ let a;
 try {
   a = await launch(); let home = await a.firstWindow(); await home.waitForSelector('form'); await shot(home, '1-first');
   await home.fill('[name=origin]', 'http://stock.example.com'); await home.click('[type=submit]'); await home.getByText('只能用 https://').waitFor();
-  await home.fill('[name=origin]', base + '/whatever'); await home.click('[type=submit]'); await home.getByText('快速登录', { exact: true }).waitFor(); await shot(home, '2-list'); step('填网址');
+  await home.fill('[name=origin]', base + '/whatever'); await home.click('[type=submit]'); await home.getByText('想用快速登录').waitFor(); assert.equal(await home.locator('[data-act=fast]').count(), 0); await shot(home, '2-list'); step('填网址；没加过通行密钥，不给快速登录，写明怎么加');
 
   const page = await swap(a, () => home.getByText('打开', { exact: true }).click()); await page.waitForSelector('form[data-auth=login]'); assert.equal(page.url(), base + '/');
   assert.deepEqual(await page.evaluate(() => [typeof window.app?.open, typeof require, typeof process]), ['undefined', 'undefined', 'undefined']);  assert.match(await page.evaluate(() => navigator.userAgent), /^[ -~]+ BaodejidianWrapper\/[\d.]+ Safari/); step('远程网页拿不到本机能力');
@@ -51,7 +51,7 @@ try {
   await page.evaluate(() => { location.hash = '#me'; }); await page.click('[data-act=passkey-add]'); await page.getByText('下一步', { exact: true }).click(); await page.getByText('加好了').waitFor(); step('加通行密钥');
 
   await page.evaluate(() => fetch('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
-  home = await swap(a, () => menu(a, '切换系统')); await home.getByText('快速登录', { exact: true }).waitFor(); await home.locator('[id^=a-]').check(); await home.getByText('快速登录', { exact: true }).click().catch(() => {});
+  home = await swap(a, () => menu(a, '切换系统')); await home.getByText('快速登录', { exact: true }).waitFor(); await shot(home, '2b-fast'); await home.locator('[id^=a-]').check(); await home.getByText('快速登录', { exact: true }).click().catch(() => {});
   await page.waitForSelector('.pf-v6-c-page', { timeout: 15000 }).catch(async e => { console.log(page.url(), await page.locator('body').innerText()); await shot(page, 'bad'); throw e; }); await shot(page, '3-in'); step('快速登录，一下都不用点');
 
   for (const u of [`http://127.0.0.1:${away.address().port}/`, 'https://www.example.com/']) await page.evaluate(x => { const l = document.createElement('a'); l.href = x; document.body.append(l); l.click(); }, u);
