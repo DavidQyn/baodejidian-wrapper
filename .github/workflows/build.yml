@@ -37,7 +37,7 @@ jobs:
         working-directory: stock
       - run: npm test
       - name: 连真的库存工具走一遍
-        run: STOCK=stock xvfb-run -a npm run e2e
+        run: CHROMIUM=/usr/bin/google-chrome STOCK=stock xvfb-run -a npm run e2e
 
   build:
     needs: test
